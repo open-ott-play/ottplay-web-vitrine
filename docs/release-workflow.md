@@ -39,16 +39,21 @@ bundle; it never builds application packages. For stable, run `publish-herenow.y
 manually from the default branch with `release_channel=stable`, an exact stable
 `vX.Y.Z` player tag, `expected_version_id` from the reviewed current production
 owner inventory, and `manifest_sha256` from
-the independently accepted RC manifest receipt. Acceptance must have matched that
+the independently accepted release manifest receipt. Acceptance must have matched that
 manifest byte for byte to the immutable GitHub Actions `release-evidence` ZIP and
-verified the ZIP digest. Do not derive this input from a fresh mutable stable
+verified the ZIP digest. A compact stable envelope is accepted too: the workflow
+authenticates the retained RC it references and requires the exact projection of
+the shipped payloads. Do not derive this input from a fresh mutable stable
 download. Verify the run title's exact tag, full digest and expected live version before approving the
 protected `production` environment.
 
 The workflow checks the raw manifest against the accepted digest before fetching
 the distribution, then verifies release metadata, the source run's latest
 successful attempt, Release gate and distribution SHA-256 before extraction.
-It rechecks the source run before staging. A legitimate RC retry is supported;
+A compact stable envelope (`schema: 2`, `kind: rc-payloads-v1`) is accepted only
+by downloading the retained RC it references, matching the referenced manifest
+digest, and recomputing the exact projection of its shipped payloads; then the
+same run, Release gate and payload checks use the RC provenance. It rechecks the source run before staging. A legitimate RC retry is supported;
 the manifest must identify its current successful attempt. The publishing job
 does not download cross-repository Actions artifacts or need another token.
 Configure the production

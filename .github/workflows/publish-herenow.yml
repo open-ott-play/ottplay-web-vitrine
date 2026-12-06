@@ -8,7 +8,7 @@ run-name: "Publish ${{ inputs.tag }} · ${{ inputs.manifest_sha256 }} · from ${
         required: true
         type: string
       manifest_sha256:
-        description: SHA-256 from the independently immutable-verified accepted release manifest receipt
+        description: SHA-256 of the accepted release manifest, compact stable envelope or RC manifest as independently verified
         required: true
         type: string
       expected_version_id:

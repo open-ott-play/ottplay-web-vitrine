@@ -21,7 +21,7 @@ class PrepareDistributionTests(unittest.TestCase):
         (self.root / "scripts").mkdir()
         self.script = self.root / "scripts/prepare-dist.py"
         source = Path(__file__).parents[1]
-        for name in ("prepare-dist.py", "beta_release.py", "demo_media.py", "msx.py", "swop.py"):
+        for name in ("prepare-dist.py", "beta_release.py", "demo_media.py", "msx.py", "swop.py", "stable_manifest.py"):
             shutil.copyfile(source / "scripts" / name, self.root / "scripts" / name)
         shutil.copytree(source / "static", self.root / "static")
         shutil.copyfile(source / "demo-media.json", self.root / "demo-media.json")
@@ -36,15 +36,38 @@ class PrepareDistributionTests(unittest.TestCase):
         self.run_attempt = None
         self.recheck_attempt = None
         self.manifest_sha256 = None
+        self.compact = False
         self.api_calls = []
         self.downloaded = []
         self.run_reads = 0
 
     def manifest(self):
-        return json.dumps({"repository": "open-ott-play/ottplay-foss", "version": "1.2.3", "channel": "rc",
-                           "source_sha": self.sha, "run_id": 42, "run_attempt": self.attempt, "assets": [
-                               {"name": "ottplay-foss-dist.tar.gz", "size": len(self.archive),
-                                "sha256": self.checksum or hashlib.sha256(self.archive).hexdigest()}]}).encode()
+        archive = self.checksum or hashlib.sha256(self.archive).hexdigest()
+        rc = {"schema": 1, "repository": "open-ott-play/ottplay-foss", "version": "1.2.3", "channel": "rc",
+              "tag": self.tag + "-rc.2", "source_sha": self.sha, "run_id": 42, "run_attempt": self.attempt,
+              "version_plan": {"promotion": "promote-bytes"},
+              "build_receipts": [{"name": "release-inputs-web.json",
+                                  "sha256": hashlib.sha256(b"receipt").hexdigest()}],
+              "assets": [
+                  {"name": "release-inputs-web.json", "size": 7,
+                   "sha256": hashlib.sha256(b"receipt").hexdigest()},
+                  {"name": "ottplay-foss-dist.tar.gz", "size": len(self.archive), "sha256": archive}]}
+        return json.dumps(rc).encode()
+
+    def stable_manifest(self, rc_raw=None):
+        rc = json.loads(rc_raw if rc_raw is not None else self.manifest())
+        omitted = {item["name"] for item in rc["build_receipts"]}
+        return json.dumps({
+            "schema": 2, "kind": "rc-payloads-v1", "repository": rc["repository"],
+            "version": rc["version"], "channel": "stable", "tag": "v" + rc["version"],
+            "source_sha": rc["source_sha"],
+            "assets": [{key: item[key] for key in ("name", "size", "sha256")}
+                       for item in sorted(rc["assets"], key=lambda item: item["name"])
+                       if item["name"] not in omitted],
+            "rc_evidence": {"tag": rc["tag"], "manifest_sha256": hashlib.sha256(
+                rc_raw if rc_raw is not None else self.manifest()).hexdigest(),
+                "source_sha": rc["source_sha"], "run_id": rc["run_id"],
+                "run_attempt": rc["run_attempt"]}}).encode()
 
     def tar(self, name="index.html", symlink=False, demo=False,
             runtime=b'window.__OTTPLAY_HOSTED_PROTOCOL__="hosted-profile-v1"; var protocol="ottplay.swop.v2"; window.__OTT_CONTROL_DISCOVERY_VERSION__=1; window.__OTT_HOSTED_EPG_SERVER_VERSION__=1; window.__OTT_CONTROL_TRANSPORT_CLIENT_VERSION__=1;'):
@@ -103,12 +126,17 @@ class PrepareDistributionTests(unittest.TestCase):
         self.downloaded.append(name)
         if name == "ottplay-foss-dist.tar.gz":
             (directory / name).write_bytes(self.archive)
+        elif name == "release-manifest.json" and self.compact and directory.name == "rc":
+            (directory / name).write_bytes(self.manifest())
+        elif self.compact:
+            (directory / name).write_bytes(self.stable_manifest())
         else:
             (directory / name).write_bytes(self.manifest())
         return subprocess.CompletedProcess(command, 0)
 
     def execute(self):
-        digest = self.manifest_sha256 if self.manifest_sha256 is not None else hashlib.sha256(self.manifest()).hexdigest()
+        accepted = self.stable_manifest() if self.compact else self.manifest()
+        digest = self.manifest_sha256 if self.manifest_sha256 is not None else hashlib.sha256(accepted).hexdigest()
         with patch.object(sys, "argv", [str(self.script), self.tag, digest]), \
              patch.object(sys, "path", [str(self.script.parent), *sys.path]), \
              patch("subprocess.check_output", side_effect=self.api), \
@@ -143,6 +171,36 @@ class PrepareDistributionTests(unittest.TestCase):
         self.assertEqual(manifests[0].name, "control-discovery." + hashlib.sha256(manifests[0].read_bytes()).hexdigest() + ".json")
         self.assertTrue((self.root / "dist/local/hosted.js").read_text().endswith(
             'window.__OTT_CONTROL_DISCOVERY_URL__ = "https://player.ottplay.here.now/local/' + manifests[0].name + '";\n'))
+
+    def test_compact_stable_manifest_projects_the_authenticated_rc(self):
+        self.compact = True
+        self.execute()
+        self.assertEqual((self.root / "dist/.herenow/data.json").read_bytes(),
+                         (self.root / "static/.herenow/data.json").read_bytes())
+        self.assertIn("release-manifest.json", self.downloaded)
+        self.assertTrue(any("/actions/runs/42/attempts/1/jobs?" in path for path in self.api_calls))
+
+    def test_compact_stable_rejects_a_manifest_that_differs_from_the_rc_projection(self):
+        self.compact = True
+        accepted = json.loads(self.stable_manifest())
+        next(item for item in accepted["assets"] if item["name"].endswith(".tar.gz"))["size"] += 1
+        raw = json.dumps(accepted).encode()
+        self.manifest_sha256 = hashlib.sha256(raw).hexdigest()
+        self.stable_manifest = lambda rc_raw=None: raw
+        with self.assertRaisesRegex(SystemExit, "differs from the authenticated RC projection"):
+            self.execute()
+        self.assertFalse((self.root / "dist").exists())
+
+    def test_compact_stable_rejects_a_reference_to_another_rc_manifest(self):
+        self.compact = True
+        accepted = json.loads(self.stable_manifest())
+        accepted["rc_evidence"]["manifest_sha256"] = "0" * 64
+        raw = json.dumps(accepted).encode()
+        self.manifest_sha256 = hashlib.sha256(raw).hexdigest()
+        self.stable_manifest = lambda rc_raw=None: raw
+        with self.assertRaisesRegex(SystemExit, "Retained RC manifest differs from the compact reference"):
+            self.execute()
+        self.assertFalse((self.root / "dist").exists())
 
     def test_retried_rc_uses_accepted_manifest_and_current_attempt(self):
         self.attempt = 2

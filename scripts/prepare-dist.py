@@ -9,6 +9,7 @@ import sys
 import tarfile
 import tempfile
 
+import stable_manifest
 from demo_media import verify_demo
 from msx import stage_msx
 from swop import stage_swop, verify_swop_runtime
@@ -65,12 +66,41 @@ with tempfile.TemporaryDirectory(prefix="vitrine-release-") as temporary:
             else "Published manifest differs from the independently verified accepted beta manifest")
     manifest = json.loads(raw_manifest)
     beta = BetaRelease(tag, manifest, raw_manifest, release, api) if channel == "beta" else None
+    compact = None
     if channel == "stable":
-        require(manifest.get("repository") == REPO and manifest.get("version") == tag[1:] and manifest.get("channel") == "rc",
-                "Stable release must contain the unchanged verified RC manifest")
-    ref = api(f"git/ref/tags/{tag}")
-    require(ref.get("object", {}).get("type") == "commit" and ref["object"].get("sha") == manifest.get("source_sha"),
-            "Stable tag and manifest source SHA do not match")
+        ref = api(f"git/ref/tags/{tag}")
+        if manifest.get("schema") == 2:
+            # Compact stable metadata: authenticate the complete retained RC and
+            # require the exact deterministic projection of its shipped payloads.
+            compact = stable_manifest.parse(raw_manifest, REPO, tag)
+            reference = compact["rc_evidence"]
+            require(ref.get("object", {}).get("type") == "commit" and ref["object"].get("sha") == compact["source_sha"],
+                    "Stable tag and manifest source SHA do not match")
+            retained = download / "rc"
+            retained.mkdir()
+            subprocess.run(["gh", "release", "download", reference["tag"], "--repo", REPO,
+                            "--pattern", "release-manifest.json", "--dir", str(retained)], check=True)
+            rc_path = retained / "release-manifest.json"
+            require(rc_path.stat().st_size <= 2_000_000, "Retained RC manifest is too large")
+            rc_manifest_raw = rc_path.read_bytes()
+            require(hashlib.sha256(rc_manifest_raw).hexdigest() == reference["manifest_sha256"],
+                    "Retained RC manifest differs from the compact reference")
+            rc_manifest = json.loads(rc_manifest_raw)
+            require(rc_manifest.get("repository") == REPO and rc_manifest.get("tag") == reference["tag"]
+                    and rc_manifest.get("channel") == "rc" and rc_manifest.get("version") == compact["version"]
+                    and rc_manifest.get("source_sha") == compact["source_sha"],
+                    "Retained RC manifest does not match the compact reference")
+            stable_manifest.verify(compact, rc_manifest, rc_manifest_raw)
+            manifest = rc_manifest
+        else:
+            require(manifest.get("repository") == REPO and manifest.get("version") == tag[1:] and manifest.get("channel") == "rc",
+                    "Stable release must contain the unchanged verified RC manifest")
+            require(ref.get("object", {}).get("type") == "commit" and ref["object"].get("sha") == manifest.get("source_sha"),
+                    "Stable tag and manifest source SHA do not match")
+    else:
+        ref = api(f"git/ref/tags/{tag}")
+        require(ref.get("object", {}).get("type") == "commit" and ref["object"].get("sha") == manifest.get("source_sha"),
+                "Stable tag and manifest source SHA do not match")
     run_id, attempt = manifest.get("run_id"), manifest.get("run_attempt")
     require(type(run_id) is int and run_id > 0 and type(attempt) is int and attempt > 0, "Invalid source run provenance")
     run = api(f"actions/runs/{run_id}")
