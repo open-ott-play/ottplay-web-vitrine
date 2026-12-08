@@ -21,3 +21,5 @@ node_modules/
 .compatibility/
 browser-candidate/
 A*S.md
+
+AGENTS.md
