@@ -7,40 +7,26 @@ permissions:
 jobs:
   validate:
     name: Repository validation
-    runs-on: ${{ fromJSON((vars.CI_RUNNER_MODE == 'self-hosted' || vars.CI_RUNNER_MODE == 'k3s') && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) && (vars.CI_RUNNER_LABELS || '[]') || '["ubuntu-latest"]') }}
-    timeout-minutes: 60
-    steps:
-      - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          egress-policy: audit
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Install pinned syntax parser
-        run: |
-          python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt -r .github/requirements-lint.txt
-      - name: Install checksum-verified actionlint
-        run: |
-          archive="$RUNNER_TEMP/actionlint.tar.gz"
-          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location   https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz --output "$archive"
-          printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$archive" | sha256sum --check --strict
-          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Checkout pinned publisher for offline request contract tests
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: heredotnow/skill
-          ref: 8cf033ed53b82c0c67b16359c8c431f99e111d04
-          path: .ci-tools/herenow
-          persist-credentials: false
-      - name: Install pinned native Worker runtime
-        run: |
-          npm ci --ignore-scripts --prefix deploy/epg-worker-vpc/runtime-tests
-          npm ci --ignore-scripts --prefix deploy/stalker-worker-vpc/runtime-tests
-      - name: Run local checks
-        run: bash scripts/ci.sh
+    permissions:
+      contents: read
+      actions: write
+    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/runner-ladder.yml@a4e88e18fdd91ef65805fe7c9046009e6acf9d67
+    with:
+      gate-name: Repository validation
+      python-version: "3.12"
+      suite-command: bash scripts/ci.sh
+      suite-timeout-minutes: 60
+      setup-command: |
+        python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt -r .github/requirements-lint.txt
+        archive="$RUNNER_TEMP/actionlint.tar.gz"
+        curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+          https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+          --output "$archive"
+        printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$archive" | sha256sum --check --strict
+        tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+        printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        rm -rf .ci-tools/herenow
+        git clone --quiet https://github.com/heredotnow/skill.git .ci-tools/herenow
+        git -C .ci-tools/herenow checkout --quiet --detach 8cf033ed53b82c0c67b16359c8c431f99e111d04
+        npm ci --ignore-scripts --prefix deploy/epg-worker-vpc/runtime-tests
+        npm ci --ignore-scripts --prefix deploy/stalker-worker-vpc/runtime-tests
