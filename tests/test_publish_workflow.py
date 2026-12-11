@@ -93,10 +93,23 @@ class PublishWorkflowContractTests(unittest.TestCase):
         self.assertEqual(publish["env"]["HERENOW_EXPECTED_VERSION"], "${{ inputs.expected_version_id }}")
         self.assertNotIn("OVERWRITE", publish["env"])
         validation = yaml.safe_load((root / ".github/workflows/validate.yml").read_text())
-        checkout = next(step for step in validation["jobs"]["validate"]["steps"]
-                        if step.get("with", {}).get("repository") == "heredotnow/skill")
-        self.assertEqual(checkout["with"]["ref"], "8cf033ed53b82c0c67b16359c8c431f99e111d04")
-        self.assertIs(checkout["with"]["persist-credentials"], False)
+        job = validation["jobs"]["validate"]
+        # Provider selection now lives in the shared runner ladder, so the job
+        # carries a pinned reusable workflow instead of steps and runs-on.
+        self.assertEqual(job["name"], "Repository validation")
+        self.assertRegex(
+            job["uses"],
+            r"^victron-venus/venus-os-ci-toolkit/\.github/workflows/runner-ladder\.yml@[0-9a-f]{40}$",
+        )
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "write"})
+        self.assertEqual(job["with"]["gate-name"], "Repository validation")
+        self.assertEqual(job["with"]["suite-command"], "bash scripts/ci.sh")
+        setup = job["with"]["setup-command"]
+        # The skill checkout moved into the setup command. It is an anonymous
+        # clone, so no repository credential is persisted into .ci-tools.
+        self.assertIn("https://github.com/heredotnow/skill.git .ci-tools/herenow", setup)
+        self.assertIn("checkout --quiet --detach 8cf033ed53b82c0c67b16359c8c431f99e111d04", setup)
+        self.assertNotIn("--branch", setup)
 
 
 if __name__ == "__main__":
