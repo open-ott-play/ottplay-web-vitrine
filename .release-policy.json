@@ -2,7 +2,12 @@
   "repository": "open-ott-play/ottplay-web-vitrine",
   "mode": "validation-only",
   "default_branch": "main",
-  "validation_workflows": ["validate.yml", "workflow-validation.yml", "codeql.yml", "dependency-review.yml"],
+  "validation_workflows": [
+    "validate.yml",
+    "workflow-validation.yml",
+    "codeql.yml",
+    "dependency-review.yml"
+  ],
   "local_checks": [
     "bash scripts/ci.sh"
   ],
@@ -13,7 +18,10 @@
   "visibility": "public",
   "single_entry_ci": true,
   "change_scope": {
-    "documentation_paths": ["GOVERNANCE.md", "ROADMAP.md"],
+    "documentation_paths": [
+      "GOVERNANCE.md",
+      "ROADMAP.md"
+    ],
     "required_paths": [],
     "always_validate_workflows": []
   }
