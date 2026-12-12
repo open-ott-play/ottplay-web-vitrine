@@ -80,7 +80,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/typescript-ci.yml@3807731e436820adb0ea705d3e5d741012d60046 # main
+    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/typescript-ci.yml@2b680c5f7d42780049ee38af90c0e955b6fe0f45 # main
     with:
       force-full: true
       run-node-ci: false
