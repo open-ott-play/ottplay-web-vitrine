@@ -4,14 +4,13 @@ import argparse
 import hashlib
 from http.client import HTTPException
 import json
-import os
 from pathlib import Path
 import re
-import ssl
+import runpy
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
 
 from swop import (
     ARTWORK_ACCEPT,
@@ -59,42 +58,11 @@ JSON_MEDIA = {"application/json"}
 PNG_MEDIA = {"image/png"}
 
 
-class ProbeError(ValueError):
-    """Only closed diagnostic labels and an optional numeric status escape IO."""
-
-    def __init__(self, reason, http_status=None):
-        self.diagnostic = {"status": "failed", "reason": reason}
-        if type(http_status) is int and 100 <= http_status <= 599:
-            self.diagnostic["http_status"] = http_status
-        super().__init__(reason)
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def https_handler():
-    context = ssl.create_default_context()
-    context.minimum_version = max(context.minimum_version, ssl.TLSVersion.TLSv1_2)
-    level = os.environ.get("OTTPLAY_TLS_SECURITY_LEVEL")
-    if level is not None:
-        if level not in ("2", "3", "4", "5"):
-            raise ProbeError("invalid_tls_configuration")
-        if int(level) > context.security_level:
-            ciphers = ":".join(cipher["name"] for cipher in context.get_ciphers()
-                               if cipher["protocol"] != "TLSv1.3")
-            context.set_ciphers(ciphers + ":@SECLEVEL=" + level)
-    return HTTPSHandler(context=context)
-
-
-def unique_object(pairs):
-    value = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("duplicate key")
-        value[key] = item
-    return value
+CONTROL_DISCOVERY = runpy.run_path(str(Path(__file__).with_name("check-control-discovery.py")))
+ProbeError = CONTROL_DISCOVERY["ProbeError"]
+NoRedirect = CONTROL_DISCOVERY["NoRedirect"]
+https_handler = CONTROL_DISCOVERY["https_handler"]
+unique_object = CONTROL_DISCOVERY["unique_object"]
 
 
 def reject_constant(_value):
@@ -278,9 +246,9 @@ def check(stage=None, open_url=None):
         except (OSError, ValueError, SystemExit):
             raise ProbeError("invalid_stage_profile") from None
         mode = "staged"
-        expected_hosted = (stage / "local/hosted.js").read_bytes()
+        expected_hosted = (stage / "local/hosted.js").read_bytes()  # NOSONAR(S8707) operator-supplied prepared stage checked by verify_swop
         expected_control = control_bootstrap_tag(stage)
-        expected_discovery = (stage / CONTROL_DISCOVERY_PATH).read_bytes()
+        expected_discovery = (stage / CONTROL_DISCOVERY_PATH).read_bytes()  # NOSONAR(S8707) operator-supplied prepared stage checked by verify_swop
         expected_config = parse_hosted_profile(expected_hosted)
         expected_tags = (bootstrap_tag(expected_hosted.decode("utf-8")), expected_control)
     else:
@@ -314,7 +282,7 @@ def check(stage=None, open_url=None):
         raise ProbeError("control_runtime_hash_mismatch")
     if not CONTROL_VERSION_MARKER.search(control_raw):
         raise ProbeError("invalid_control_runtime")
-    if stage is not None and control_raw != (stage / CONTROL_RUNTIME_PATH).read_bytes():
+    if stage is not None and control_raw != (stage / CONTROL_RUNTIME_PATH).read_bytes():  # NOSONAR(S8707) operator-supplied prepared stage checked by verify_swop
         raise ProbeError("control_runtime_mismatch")
 
     discovery_raw = request(
