@@ -17,7 +17,7 @@ DATA_PATH = Path(".herenow/data.json")
 EXPECTED_CONFIG = {}
 PROVIDER_URL = "http://cd3c21307c36.vportalu.net/api/v1/"
 EPG_API_URL = "https://ottplay-epg-api.igw-2560801.workers.dev/epg/v1"
-ARTWORK_UPSTREAM_URL = "http://hls-proxy.2560801.xyz:9999/logos/"
+ARTWORK_UPSTREAM_URL = "http://hls-proxy.2560801.xyz:9999/logos/"  # NOSONAR(S5332) HTTP-only logo host, proxied through the same-origin HTTPS route
 ARTWORK_ROUTE_PATH = "/vportal/artwork/hls-proxy-2560801/logos/"
 ARTWORK_PROBE_FILE = "rentv-hd.png"
 ARTWORK_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
@@ -174,7 +174,16 @@ EXPECTED_DATA = {
         },
     },
 }
-HOSTED_SCRIPT = "window.__OTTPLAY_HOSTED__ = " + json.dumps(HOSTED_CONFIG, indent=2) + ";\n" + CONTROL_DISCOVERY_SCRIPT
+def hosted_profile(config):
+    script = "window.__OTTPLAY_HOSTED__ = " + json.dumps(config, indent=2) + ";\n"
+    upstream = '        "upstream": "' + ARTWORK_UPSTREAM_URL + '",\n'
+    if script.count(upstream) != 1:
+        raise SystemExit("Hosted public configuration must carry one reviewed artwork upstream")
+    comment = " // NOSONAR HTTP-only logo host, proxied through the same-origin HTTPS route\n"
+    return script.replace(upstream, upstream[:-1] + comment, 1)
+
+
+HOSTED_SCRIPT = hosted_profile(HOSTED_CONFIG) + CONTROL_DISCOVERY_SCRIPT
 BOOTSTRAP_TAG = '<script src="/local/hosted.js"></script>'
 GRAPH_PATH = Path("hosted-runtime")
 WORKER_IMPORTS = (
@@ -325,7 +334,7 @@ def staged_hosted_script(graph):
     config["epg"]["workerUrl"] = "/" + (GRAPH_PATH / graph / GRAPH_ASSETS[0]).as_posix()
     config["epg"]["serverWorkerUrl"] = "/" + (GRAPH_PATH / graph / "hosted/epg-server.js").as_posix()
     config["epg"]["diagnosticsUrl"] = "/" + (GRAPH_PATH / graph / "hosted/epg-diagnostics.js").as_posix()
-    return "window.__OTTPLAY_HOSTED__ = " + json.dumps(config, indent=2) + ";\n" + CONTROL_DISCOVERY_SCRIPT
+    return hosted_profile(config) + CONTROL_DISCOVERY_SCRIPT
 
 
 def bootstrap_tag(script):

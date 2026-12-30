@@ -47,7 +47,8 @@ class SwopPublicationTests(unittest.TestCase):
         return runtime
 
     def profile(self, target=None):
-        script = ((target or self.target) / "local/hosted.js").read_text()
+        script = re.sub(r"[ \t]*// NOSONAR[^\n]*", "",
+                        ((target or self.target) / "local/hosted.js").read_text())
         prefix = "window.__OTTPLAY_HOSTED__ = "
         self.assertTrue(script.startswith(prefix))
         config, end = json.JSONDecoder(object_pairs_hook=SWOP["_unique_object"]).raw_decode(script, len(prefix))
@@ -170,7 +171,7 @@ class SwopPublicationTests(unittest.TestCase):
         expected_config["epg"]["workerUrl"] = "/hosted-runtime/" + old_graph + "/hosted/epg-worker.js"
         expected_config["epg"]["serverWorkerUrl"] = "/hosted-runtime/" + old_graph + "/hosted/epg-server.js"
         expected_config["epg"]["diagnosticsUrl"] = "/hosted-runtime/" + old_graph + "/hosted/epg-diagnostics.js"
-        self.assertEqual(legacy_profile, "window.__OTTPLAY_HOSTED__ = " + json.dumps(expected_config, indent=2) + ";\n")
+        self.assertEqual(legacy_profile, SWOP["hosted_profile"](expected_config))
         self.assertNotEqual(SWOP["bootstrap_tag"](script), SWOP["bootstrap_tag"](legacy_profile))
         document = (self.target / "index.html").read_text()
         self.assertIn(SWOP["bootstrap_tag"](script), document)

@@ -127,8 +127,9 @@ def parse_hosted_profile(raw):
     if not text.startswith(HOSTED_PREFIX) or not text.endswith(HOSTED_SUFFIX):
         raise ProbeError("invalid_hosted_profile")
     try:
-        config = json.loads(text[len(HOSTED_PREFIX):-len(HOSTED_SUFFIX)],
-                            object_pairs_hook=unique_object,
+        profile = re.sub(r"[ \t]*// NOSONAR[^\n]*", "",
+                         text[len(HOSTED_PREFIX):-len(HOSTED_SUFFIX)])
+        config = json.loads(profile, object_pairs_hook=unique_object,
                             parse_constant=reject_constant)
     except (ValueError, RecursionError):
         raise ProbeError("invalid_hosted_profile") from None
