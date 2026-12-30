@@ -38,7 +38,7 @@ Yes — publish the static frontend to a stable here.now workspace URL and expli
 
 ![Accepted release, staged candidate, real browser acceptance and protected exact-byte publication.](docs/images/staged-browser-process.svg)
 
-See [staged browser acceptance](docs/browser-acceptance.md) for the six scenarios,
+See [staged browser acceptance](docs/browser-acceptance.md) for the seven scenarios,
 5/35-target channel policy, artifact verification and read-only qualification.
 
 

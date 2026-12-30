@@ -34,12 +34,14 @@ from a different run attempt deliberately fail verification.
 ## What the browser adapter checks
 
 The adapter serves only the extracted site on loopback, blocks external browser
-requests and uses synthetic inputs. It exercises six real browser scenarios:
+requests and uses synthetic inputs. It exercises seven real browser scenarios:
 
 - player startup with the staged hosted configuration and visible interface;
 - loading the content-addressed hosted EPG worker and diagnostics resources;
 - starting the actual staged EPG worker and receiving its close acknowledgement;
 - decoding the bundled demo video and observing playback advance;
+- playing the bundled HLS demo through the staged `hls.js` library and worker,
+  checking playlist and segment MIME types and non-repeating segment progression;
 - rejecting an invalid remote-input pairing link without accessing pairing storage;
 - remote-input usability with a mobile viewport and keyboard navigation.
 
@@ -58,7 +60,7 @@ The default remains `false`, preserving explicit protected publication.
 ## Evidence and result scope
 
 Shared browser artifacts record the actual operating system, browser version,
-Playwright version, source, run, attempt, candidate artifact ID and six named
+Playwright version, source, run, attempt, candidate artifact ID and seven named
 scenario results. The aggregate verdict requires the complete selected matrix;
 a skipped, failed, missing or mismatched target cannot count as success.
 
@@ -69,9 +71,10 @@ Current local and hosted results are recorded in the PR and workflow artifacts.
 
 ![Eighteen local scenario executions: six each in Chromium, Firefox and WebKit; hosted qualification remains a separate requirement.](images/browser-adapter-results.svg)
 
-On 15 October 2026, all six scenarios passed locally in Chromium 156.0.8078.4,
-Firefox 157.0 and WebKit 27.2 using Playwright 1.64.0 on macOS. The chart is
-a dated verification snapshot, not a live CI badge.
+On 15 October 2026, the six scenarios defined at that time passed locally in
+Chromium 156.0.8078.4, Firefox 157.0 and WebKit 27.2 using Playwright 1.64.0 on
+macOS; the HLS scenario was added afterwards. The chart is a dated verification
+snapshot, not a live CI badge.
 
 The [dated machine-readable snapshot](browser-acceptance-results.json) also
 records passing historical Chromium 153 (Playwright 1.63.0) and WebKit 26.5

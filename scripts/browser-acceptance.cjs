@@ -46,6 +46,7 @@ const server = http.createServer((request, response) => {
     status = 206; headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   }
   headers['Content-Length'] = end - start + 1;
+  Object.assign(requests[requests.length - 1], {status, contentType: headers['Content-Type']});
   response.writeHead(status, headers);
   if (request.method === 'HEAD') return response.end();
   response.end(bytes.subarray(start, end + 1));
@@ -123,6 +124,78 @@ async function main() {
       });
       assert(result.width > 0 && result.time > 0.1);
     });
+    await scenario('staged-hls-demo-playback-and-worker-load', async () => {
+      const result = await page.evaluate(async () => {
+        if (typeof window.Hls !== 'function') {
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = '/js/hls.min.js';
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Staged HLS library failed to load'));
+            document.head.append(script);
+          });
+        }
+        const Hls = window.Hls;
+        if (!Hls || !Hls.DefaultConfig || !Hls.isSupported()) throw new Error('Staged HLS library is unsupported');
+        if (!Hls.DefaultConfig.workerPath) {
+          Hls.DefaultConfig.workerPath = '/js/hls.worker.js' +
+            (typeof window.__ottMediaRuntimeVersion === 'string' ? '?v=' + encodeURIComponent(window.__ottMediaRuntimeVersion) : '');
+        }
+        const video = document.createElement('video');
+        video.muted = true; video.playsInline = true;
+        document.body.append(video);
+        const loading = [], loaded = [], failures = [];
+        let hls;
+        try {
+          return await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Staged HLS playback timeout: ' +
+              JSON.stringify({time:video.currentTime, loading, loaded, failures}))), 15000);
+            const finish = value => { clearTimeout(timer); resolve(value); };
+            const check = () => {
+              if (video.currentTime > 0.1 && video.videoWidth > 0 && loaded.length >= 2)
+                finish({width:video.videoWidth, time:video.currentTime, loading, loaded, failures});
+            };
+            hls = new Hls({enableWorker: true});
+            hls.on(Hls.Events.FRAG_LOADING, (event, data) => loading.push(data.frag.sn));
+            hls.on(Hls.Events.FRAG_LOADED, (event, data) =>
+              loaded.push({sn:data.frag.sn, duration:data.frag.duration}));
+            hls.on(Hls.Events.ERROR, (event, data) => {
+              failures.push({type:data.type, details:data.details, fatal:data.fatal});
+              if (data.fatal) { clearTimeout(timer); reject(new Error('Staged HLS error: ' + data.type + '/' + data.details)); }
+            });
+            hls.on(Hls.Events.FRAG_BUFFERED, check);
+            video.addEventListener('timeupdate', check);
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+              video.play().catch(error => { clearTimeout(timer); reject(error); });
+            });
+            hls.attachMedia(video);
+            hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource('/demo/pattern.m3u8'));
+          });
+        } finally {
+          if (hls) hls.destroy();
+          video.pause(); video.removeAttribute('src'); video.load(); video.remove();
+        }
+      });
+      assert(result.width > 0 && result.time > 0.1);
+      assert(result.loaded.every(item => item.duration > 0), 'HLS segments must describe media duration');
+      const sequence = result.loaded.map(item => item.sn);
+      assert(sequence[0] === 0, 'HLS playback must start with the first segment: ' + sequence);
+      for (let index = 1; index < sequence.length; index++)
+        assert(sequence[index] >= sequence[index - 1], 'HLS segment sequence must not move backwards: ' + sequence);
+      const worker = requests.find(request => request.path === '/js/hls.worker.js');
+      assert(worker && worker.status === 200, 'HLS playback must load the staged worker script');
+      assert.match(worker.contentType, /^text\/javascript/);
+      const manifest = requests.filter(request => request.path === '/demo/pattern.m3u8');
+      assert(manifest.length > 0 && manifest.every(request => request.status === 200 &&
+        request.contentType === 'application/vnd.apple.mpegurl'), 'HLS manifest must use the playlist MIME type');
+      const segments = requests.filter(request => /^\/demo\/pattern[0-9]+\.ts$/.test(request.path));
+      assert(segments.length >= 2 && segments.every(request => request.status === 200 &&
+        request.contentType === 'video/mp2t'), 'HLS segments must use the MPEG-TS MIME type');
+      const counts = new Map();
+      for (const request of segments) counts.set(request.path, (counts.get(request.path) || 0) + 1);
+      assert(Math.max(...counts.values()) <= 2 && (counts.get('/demo/pattern0.ts') || 0) <= 2,
+        'HLS segments must not be fetched repeatedly in a loop: ' + JSON.stringify([...counts]));
+    });
     await scenario('remote-input-rejects-invalid-pairing-without-a-network-write', async () => {
       await page.goto(origin + '/swop-input/', {waitUntil:'load'});
       const outsideBefore = blockedRequests.length;
@@ -143,7 +216,7 @@ async function main() {
       assert.equal(await page.locator(':focus').textContent(), 'Connect to TV');
     });
     assert.deepEqual(errors, []);
-    assert.equal(scenarios.length, 6);
+    assert.equal(scenarios.length, 7);
     fs.writeFileSync(path.join(diagnostics,'blocked-requests.json'),JSON.stringify(blockedRequests,null,2));
     const discovery = new URL(await page.evaluate(() => window.__OTT_CONTROL_DISCOVERY_URL__));
     // The player may probe its configured discovery endpoint on startup. The
