@@ -45,6 +45,14 @@
       },
       "rateLimit": "1200/hour/ip"
     },
+    "/vportal/artwork/hls-proxy-2560801/logos/*": {
+      "upstream": "http://hls-proxy.2560801.xyz:9999/logos/",
+      "method": "GET",
+      "headers": {
+        "Accept": "image/png,image/jpeg,image/gif,image/webp"
+      },
+      "rateLimit": "72000/hour/ip"
+    },
     "/stalker/provider-1": {
       "upstream": "https://ottplay-stalker-api.igw-2560801.workers.dev/stalker/provider-1",
       "method": "POST",
