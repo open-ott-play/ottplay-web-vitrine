@@ -31,6 +31,14 @@ window.__OTTPLAY_HOSTED__ = {
       }
     ]
   },
+  "artwork": {
+    "routes": [
+      {
+        "upstream": "http://hls-proxy.2560801.xyz:9999/logos/", // NOSONAR HTTP-only logo host, proxied through the same-origin HTTPS route
+        "path": "/vportal/artwork/hls-proxy-2560801/logos/"
+      }
+    ]
+  },
   "stalker": {
     "routes": [
       {

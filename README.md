@@ -143,6 +143,24 @@ keys remain in their settings and POST body, never the checked-in profile or
 manifest. VPortal carries catalog JSON, not video streams. Include this manifest
 on every publication: omitted proxy manifests remove routes from the next version.
 
+The hosted profile also maps HTTP channel logos from
+`http://hls-proxy.2560801.xyz:9999/logos/` to the same-origin prefix
+`/vportal/artwork/hls-proxy-2560801/logos/` through a fixed read-only `GET`
+proxy route. Both the Modern artwork bridge and the classic CSS logo path use
+this mapping, so mixed-content logos load on the HTTPS site without an
+arbitrary URL proxy. Only a single raster filename below the fixed directory is
+accepted; other origins, queries and path traversal remain rejected.
+
+Do not publish this site by uploading an upstream build directly (including
+the local `deploy-herenow.py` scripts or any here.now agent/CLI publish). Those
+paths omit `local/hosted.js`, `.herenow/proxy.json`, `.herenow/data.json` and
+`hosted-runtime/`, which disables the hosted EPG bridge and removes the proxy
+routes. Only the **Publish here.now** workflow (or `prepare-dist.py` followed
+by `publish-herenow.sh`) stages and verifies the complete hosted profile. The
+scheduled **Verify live hosted profile** workflow and the post-publication step
+run `scripts/check-hosted-profile.py` and fail when the live site lacks the
+profile, EPG routes or artwork route.
+
 Legacy EPG/SWOP routes and wildcard proxies remain rejected by the publication
 validator. The new EPG API accepts channel metadata and a fixed source ID, never
 private feed URLs. The former installation variable is not referenced. The Rust

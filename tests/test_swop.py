@@ -9,6 +9,7 @@ import runpy
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SWOP = runpy.run_path(str(ROOT / "scripts/swop.py"))
@@ -46,7 +47,8 @@ class SwopPublicationTests(unittest.TestCase):
         return runtime
 
     def profile(self, target=None):
-        script = ((target or self.target) / "local/hosted.js").read_text()
+        script = re.sub(r"[ \t]*// NOSONAR[^\n]*", "",
+                        ((target or self.target) / "local/hosted.js").read_text())
         prefix = "window.__OTTPLAY_HOSTED__ = "
         self.assertTrue(script.startswith(prefix))
         config, end = json.JSONDecoder(object_pairs_hook=SWOP["_unique_object"]).raw_decode(script, len(prefix))
@@ -84,8 +86,49 @@ class SwopPublicationTests(unittest.TestCase):
         self.assertEqual(profile["source"], "https://cdn.epg.one/epg2.xml.gz")
         self.assertEqual(self.profile()["stalker"], SWOP["HOSTED_CONFIG"]["stalker"])
         self.assertEqual(set(json.loads((self.target / ".herenow/proxy.json").read_text())["proxies"]),
-                         {"/vportal/provider-1", "/epg/v1/match", "/epg/v1/programmes", "/ott-control/api/device-transport", "/ott-control/api/discovery",
+                         {"/vportal/provider-1", "/vportal/artwork/hls-proxy-2560801/logos/*",
+                          "/epg/v1/match", "/epg/v1/programmes", "/ott-control/api/device-transport", "/ott-control/api/discovery",
                           "/stalker/provider-1", "/stalker/provider-2", "/stalker/provider-3"})
+        self.assertEqual(self.profile()["artwork"], SWOP["HOSTED_CONFIG"]["artwork"])
+
+    def test_hosted_artwork_route_is_scoped_and_backed_by_a_fixed_proxy_prefix(self):
+        routes = SWOP["HOSTED_CONFIG"]["artwork"]["routes"]
+        self.assertEqual(routes, [{
+            "upstream": "http://hls-proxy.2560801.xyz:9999/logos/",
+            "path": "/vportal/artwork/hls-proxy-2560801/logos/",
+        }])
+        self.assertRegex(routes[0]["path"], r"^/vportal/artwork/[a-z0-9-]+(?:/[a-z0-9-]+)+/$")
+        proxy = SWOP["EXPECTED_PROXY"]["proxies"][routes[0]["path"] + "*"]
+        self.assertEqual(proxy, {
+            "upstream": "http://hls-proxy.2560801.xyz:9999/logos/",
+            "method": "GET",
+            "headers": {"Accept": "image/png,image/jpeg,image/gif,image/webp"},
+            "rateLimit": "72000/hour/ip",
+        })
+        self.assertNotIn("Authorization", proxy["headers"])
+        self.assertTrue(SWOP["ARTWORK_FILE_PATTERN"].fullmatch(SWOP["ARTWORK_PROBE_FILE"]))
+        verify = SWOP["verify_artwork_routes"]
+        verify(SWOP["HOSTED_CONFIG"], SWOP["EXPECTED_PROXY"])
+        for mutate in (
+            lambda c, p: c["artwork"]["routes"].clear(),
+            lambda c, p: c["artwork"]["routes"][0].update(path="/vportal/artwork/hls-proxy-2560801/"),
+            lambda c, p: c["artwork"]["routes"][0].update(path="/vportal/artwork/hls-proxy-2560801/logos/../x/"),
+            lambda c, p: c["artwork"]["routes"][0].update(upstream="http://user:secret@hls-proxy.2560801.xyz:9999/logos/"),
+            lambda c, p: c["artwork"]["routes"][0].update(upstream="http://hls-proxy.2560801.xyz:9999/logos/?x=1"),
+            lambda c, p: c["artwork"]["routes"][0].update(upstream="http://hls-proxy.2560801.xyz:9999/logos"),
+            lambda c, p: c["artwork"]["routes"].append(dict(c["artwork"]["routes"][0])),
+            lambda c, p: p["proxies"][routes[0]["path"] + "*"].update(method="POST"),
+            lambda c, p: p["proxies"][routes[0]["path"] + "*"].update(upstream="https://attacker.example/logos/"),
+            lambda c, p: p["proxies"][routes[0]["path"] + "*"]["headers"].update(
+                Authorization="Bearer accidentally-pasted-secret"),
+            lambda c, p: p["proxies"].update({"/vportal/artwork/hls-proxy-2560801/other/*": dict(proxy)}),
+            lambda c, p: p["proxies"].pop(routes[0]["path"] + "*"),
+        ):
+            config, proxies = copy.deepcopy(SWOP["HOSTED_CONFIG"]), copy.deepcopy(SWOP["EXPECTED_PROXY"])
+            mutate(config, proxies)
+            with self.subTest(config=config, proxies=proxies), \
+                    self.assertRaisesRegex(SystemExit, "Hosted artwork"):
+                verify(config, proxies)
 
     def test_hosted_control_helper_is_verified_and_runs_before_player(self):
         self.runtime()
@@ -128,7 +171,7 @@ class SwopPublicationTests(unittest.TestCase):
         expected_config["epg"]["workerUrl"] = "/hosted-runtime/" + old_graph + "/hosted/epg-worker.js"
         expected_config["epg"]["serverWorkerUrl"] = "/hosted-runtime/" + old_graph + "/hosted/epg-server.js"
         expected_config["epg"]["diagnosticsUrl"] = "/hosted-runtime/" + old_graph + "/hosted/epg-diagnostics.js"
-        self.assertEqual(legacy_profile, "window.__OTTPLAY_HOSTED__ = " + json.dumps(expected_config, indent=2) + ";\n")
+        self.assertEqual(legacy_profile, SWOP["hosted_profile"](expected_config))
         self.assertNotEqual(SWOP["bootstrap_tag"](script), SWOP["bootstrap_tag"](legacy_profile))
         document = (self.target / "index.html").read_text()
         self.assertIn(SWOP["bootstrap_tag"](script), document)

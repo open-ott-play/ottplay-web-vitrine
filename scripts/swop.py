@@ -17,6 +17,13 @@ DATA_PATH = Path(".herenow/data.json")
 EXPECTED_CONFIG = {}
 PROVIDER_URL = "http://cd3c21307c36.vportalu.net/api/v1/"
 EPG_API_URL = "https://ottplay-epg-api.igw-2560801.workers.dev/epg/v1"
+ARTWORK_UPSTREAM_URL = "http://hls-proxy.2560801.xyz:9999/logos/"  # NOSONAR(S5332) HTTP-only logo host, proxied through the same-origin HTTPS route
+ARTWORK_ROUTE_PATH = "/vportal/artwork/hls-proxy-2560801/logos/"
+ARTWORK_PROBE_FILE = "rentv-hd.png"
+ARTWORK_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
+ARTWORK_RATE_LIMIT = "72000/hour/ip"
+ARTWORK_ROUTE_PATTERN = re.compile(r"^/vportal/artwork/[a-z0-9-]+(?:/[a-z0-9-]+)+/$")
+ARTWORK_FILE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_.-]*\.(?:png|jpe?g|gif|webp)$", re.IGNORECASE)
 CONTROL_RUNTIME_PATH = Path("dist/control-transport.js")
 # Canonical authenticated API and the public, credential-free native entry point.
 CONTROL_API_BASE = "https://www.2560801.xyz/ott-control"
@@ -56,6 +63,11 @@ HOSTED_CONFIG = {
         "entryUrl": "/swop-input/",
     },
     "vportal": {"routes": [{"upstream": PROVIDER_URL, "path": "/vportal/provider-1"}]},
+    "artwork": {
+        "routes": [
+            {"upstream": ARTWORK_UPSTREAM_URL, "path": ARTWORK_ROUTE_PATH}
+        ]
+    },
     "stalker": {
         "routes": [
             {
@@ -109,6 +121,12 @@ EXPECTED_PROXY = {
             },
             "rateLimit": "1200/hour/ip",
         },
+        ARTWORK_ROUTE_PATH + "*": {
+            "upstream": ARTWORK_UPSTREAM_URL,
+            "method": "GET",
+            "headers": {"Accept": ARTWORK_ACCEPT},
+            "rateLimit": ARTWORK_RATE_LIMIT,
+        },
         "/stalker/provider-1": {
             "upstream": "https://ottplay-stalker-api.igw-2560801.workers.dev/stalker/provider-1",
             "method": "POST",
@@ -156,7 +174,16 @@ EXPECTED_DATA = {
         },
     },
 }
-HOSTED_SCRIPT = "window.__OTTPLAY_HOSTED__ = " + json.dumps(HOSTED_CONFIG, indent=2) + ";\n" + CONTROL_DISCOVERY_SCRIPT
+def hosted_profile(config):
+    script = "window.__OTTPLAY_HOSTED__ = " + json.dumps(config, indent=2) + ";\n"
+    upstream = '        "upstream": "' + ARTWORK_UPSTREAM_URL + '",\n'
+    if script.count(upstream) != 1:
+        raise SystemExit("Hosted public configuration must carry one reviewed artwork upstream")
+    comment = " // NOSONAR HTTP-only logo host, proxied through the same-origin HTTPS route\n"
+    return script.replace(upstream, upstream[:-1] + comment, 1)
+
+
+HOSTED_SCRIPT = hosted_profile(HOSTED_CONFIG) + CONTROL_DISCOVERY_SCRIPT
 BOOTSTRAP_TAG = '<script src="/local/hosted.js"></script>'
 GRAPH_PATH = Path("hosted-runtime")
 WORKER_IMPORTS = (
@@ -307,7 +334,7 @@ def staged_hosted_script(graph):
     config["epg"]["workerUrl"] = "/" + (GRAPH_PATH / graph / GRAPH_ASSETS[0]).as_posix()
     config["epg"]["serverWorkerUrl"] = "/" + (GRAPH_PATH / graph / "hosted/epg-server.js").as_posix()
     config["epg"]["diagnosticsUrl"] = "/" + (GRAPH_PATH / graph / "hosted/epg-diagnostics.js").as_posix()
-    return "window.__OTTPLAY_HOSTED__ = " + json.dumps(config, indent=2) + ";\n" + CONTROL_DISCOVERY_SCRIPT
+    return hosted_profile(config) + CONTROL_DISCOVERY_SCRIPT
 
 
 def bootstrap_tag(script):
@@ -407,6 +434,43 @@ def verify_runtime_graph(directory, graph, contents):
         raise SystemExit("Hosted runtime graph contains unexpected files or directories")
 
 
+def verify_artwork_routes(config=None, manifest=None):
+    """Bind every hosted image directory to one reviewed read-only proxy prefix."""
+    config = HOSTED_CONFIG if config is None else config
+    manifest = EXPECTED_PROXY if manifest is None else manifest
+    routes = config.get("artwork", {}).get("routes")
+    if not isinstance(routes, list) or not routes:
+        raise SystemExit("Hosted artwork routes are missing")
+    expected = {}
+    for route in routes:
+        if (not isinstance(route, dict) or set(route) != {"upstream", "path"}
+                or not isinstance(route["path"], str)
+                or not ARTWORK_ROUTE_PATTERN.fullmatch(route["path"])
+                or route["path"] + "*" in expected):
+            raise SystemExit("Hosted artwork route must name a fixed /vportal/artwork/ directory")
+        parsed = urlsplit(route["upstream"])
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+                or not parsed.path.endswith("/") or parsed.path == "/"):
+            raise SystemExit("Hosted artwork upstream must be an HTTP(S) image directory")
+        expected[route["path"] + "*"] = route
+    proxies = manifest.get("proxies", {})
+    artwork_keys = {key for key in proxies if key.startswith("/vportal/artwork/")}
+    if artwork_keys != set(expected):
+        raise SystemExit("Hosted artwork routes must match their fixed proxy prefixes")
+    for key, route in expected.items():
+        proxy = proxies[key]
+        if (not isinstance(proxy, dict)
+                or set(proxy) != {"upstream", "method", "headers", "rateLimit"}
+                or proxy.get("upstream") != route["upstream"]
+                or proxy.get("method") != "GET"
+                or proxy.get("headers") != {"Accept": ARTWORK_ACCEPT}
+                or proxy.get("rateLimit") != ARTWORK_RATE_LIMIT):
+            raise SystemExit("Hosted artwork proxy route must be a fixed read-only image directory")
+    if not ARTWORK_FILE_PATTERN.fullmatch(ARTWORK_PROBE_FILE):
+        raise SystemExit("Hosted artwork probe must name a single raster image file")
+
+
 def verify_swop(directory, *, template=False):
     verify_control_discovery(directory)
     if _read_json(directory, CONFIG_PATH, "SWOP public configuration") != EXPECTED_CONFIG:
@@ -417,6 +481,7 @@ def verify_swop(directory, *, template=False):
         raise SystemExit("SWOP Site Data manifest must match the reviewed encrypted pairing schema")
     hosted = _regular_file(directory, HOSTED_PATH, "Hosted public configuration")
     if template:
+        verify_artwork_routes()
         script = HOSTED_SCRIPT
         graph_path = Path(directory) / GRAPH_PATH
         index = Path(directory) / "index.html"

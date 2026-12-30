@@ -53,6 +53,11 @@ on the TV. Keep usable local programme data and show a bounded retry/error state
   `https://ottplay-epg-api.igw-2560801.workers.dev/epg/v1/match`, with `1200/hour/ip`.
 - `GET /epg/v1/programmes` proxies only to
   `https://ottplay-epg-api.igw-2560801.workers.dev/epg/v1/programmes`, with `7200/hour/ip`.
+- `GET /vportal/artwork/hls-proxy-2560801/logos/*` proxies only to the fixed
+  `http://hls-proxy.2560801.xyz:9999/logos/` directory, with `72000/hour/ip`.
+  The hosted profile advertises the same directory in
+  `__OTTPLAY_HOSTED__.artwork.routes` so Modern and classic logos use the
+  same-origin HTTPS gateway instead of mixed-content HTTP.
 
 These limits allow matching batches and guide navigation while bounding abuse;
 clients still coalesce duplicate requests and cache accepted results. There is

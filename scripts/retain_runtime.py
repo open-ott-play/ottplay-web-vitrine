@@ -229,6 +229,36 @@ DISCOVERY_PROXY_TO = {
 }
 
 
+# The raw-published v1.1.82 site omitted publication controls and retained
+# three upstream demo/MSX files. Pin that exact live version, its protected
+# inventory, and the reviewed proxy destination; only this migration may
+# install the missing controls and restore the reviewed bytes.
+HOSTED_PROFILE_FROM_VERSION = "01MAZ7ZS9ZM2PMXM26HXKJDGWW"
+HOSTED_PROFILE_MISSING = frozenset((".herenow/proxy.json", ".herenow/data.json", "local/swop.json"))
+HOSTED_PROFILE_FROM_OVERRIDES = {
+    "demo/pattern.mp4": {
+        "size": 1737563,
+        "hash": "041fc86259c35791b65898da792a54639b292a00f53baad748c0b622f4643552",
+        "contentType": "video/mp4",
+    },
+    "msx/content.json": {
+        "size": 245,
+        "hash": "db673e0e8cf3c878be9d193cc86c76816f50e2092880caec288fcf217c438836",
+        "contentType": "application/json; charset=utf-8",
+    },
+    "msx/start.json": {
+        "size": 98,
+        "hash": "8e98eb3caf3797ff72f84c046a4b569155a442fa485b0a80e6cf42c840947415",
+        "contentType": "application/json; charset=utf-8",
+    },
+}
+HOSTED_PROFILE_PROXY_TO = {
+    "size": 2778,
+    "hash": "1cb1a047341cd52d7ef605596f619a0cf273221a1b34b4c564934ad8c5229920",
+    "contentType": "application/json; charset=utf-8",
+}
+
+
 # The reviewed predecessor used file(1) fallback MIME types for these unchanged
 # demo bytes. Only this exact owner version may migrate to the publisher's HLS
 # types; no caller-provided inventory or broad MIME exception authorizes it.
@@ -274,6 +304,18 @@ def check_protected(stock, owner, expected_version, reader):
         return ({name: value for name, value in expected.items() if name not in DEMO_MIME_FROM},
                 {name: {"from": identity, "to": DEMO_MIME_TO[name], "reviewedFromVersion": expected_version}
                  for name, identity in DEMO_MIME_FROM.items()})
+    if (expected_version == HOSTED_PROFILE_FROM_VERSION
+            and HOSTED_PROFILE_MISSING <= set(expected)
+            and expected.get(EPG_PROXY_PATH) == HOSTED_PROFILE_PROXY_TO):
+        live_from = {name: item for name, item in expected.items()
+                     if name not in HOSTED_PROFILE_MISSING}
+        live_from.update(HOSTED_PROFILE_FROM_OVERRIDES)
+        if current == live_from:
+            changed = {name: {"from": current.get(name), "to": expected[name],
+                              "reviewedFromVersion": expected_version}
+                       for name in sorted(set(current) | set(expected))
+                       if current.get(name) != expected.get(name)}
+            return {}, changed
     for version, before, after in (
             (EPG_PROXY_FROM_VERSION, EPG_PROXY_FROM, EPG_PROXY_TO),
             (CONTROL_PROXY_FROM_VERSION, CONTROL_PROXY_FROM, CONTROL_PROXY_TO),

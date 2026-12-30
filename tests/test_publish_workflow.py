@@ -31,6 +31,17 @@ class PublishWorkflowContractTests(unittest.TestCase):
             self.assertNotIn("if", step)
             self.assertFalse(step.get("continue-on-error", False))
 
+    def test_hosted_profile_and_artwork_route_are_verified_after_publication(self):
+        root = Path(__file__).parents[1]
+        workflow = yaml.safe_load((root / ".github/workflows/publish-herenow.yml").read_text())
+        steps = workflow["jobs"]["publish"]["steps"]
+        publish = next(i for i, step in enumerate(steps) if "scripts/publish-herenow.sh" in step.get("run", ""))
+        after = next(step for step in steps[publish + 1:]
+                     if "scripts/check-hosted-profile.py" in step.get("run", ""))
+        self.assertEqual(after["run"], "python3 scripts/check-hosted-profile.py ./dist")
+        self.assertNotIn("if", after)
+        self.assertFalse(after.get("continue-on-error", False))
+
     def test_manifest_digest_is_required_and_passed_as_a_quoted_argument(self):
         root = Path(__file__).parents[1]
         workflow = yaml.safe_load((root / ".github/workflows/publish-herenow.yml").read_text())
