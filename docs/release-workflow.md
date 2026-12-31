@@ -50,36 +50,6 @@ path. Adopt both the reviewed generated workflow and publisher together.
 Ambiguous-create confirmation uses a fresh bounded job read, never a saved status.
 Completed historical RCs still require successful terminal validation.
 
-## Hosted profile
-
-Every publication must carry the repository-owned hosted profile:
-
-- `index.html` loads the content-hashed `/local/hosted.js` synchronously as its
-  first script and `/dist/control-transport.js` second.
-- `local/hosted.js` selects server EPG (`/epg/v1`), SWOP Site Data, the fixed
-  VPortal route and the fixed HTTP logo artwork route
-  `/vportal/artwork/hls-proxy-2560801/logos/`.
-- `.herenow/proxy.json` and `.herenow/data.json` publish the fixed proxy routes
-  and Site Data schema; here.now never serves `proxy.json` publicly, so its
-  presence is verified through the live routes and the owner inventory.
-- `local/control-discovery.<sha>.json` and the content-addressed
-  `hosted-runtime/<graph>/` assets are copied byte for byte from the release.
-
-`prepare-dist.py` stages all of them through `scripts/swop.py`, and
-`publish-herenow.sh` re-verifies the staged tree before uploading. After
-publication, `scripts/check-hosted-profile.py ./dist` proves the live index,
-profile hash, control runtime, discovery catalog, EPG match/programmes routes
-and logo artwork route match the staged bytes. A scheduled **Verify live hosted
-profile** workflow runs the same probe structurally so an out-of-band upload
-that strips the profile turns red. Never publish an upstream archive directly
-to here.now.
-
-For an emergency whole-site rollback, use the [here.now rollback runbook](rollback-herenow.md):
-`scripts/rollback_herenow.py` is dry-run by default, requires a reviewed current
-version, rejects restore-event targets, verifies the live `.herenow/proxy.json`
-SHA-256 after restoring, and automatically restores the original version on a
-mismatch.
-
 ## Local checks
 
 Use Python 3.11+ for the CLI and the project toolchains documented in `scripts/ci.sh`.
