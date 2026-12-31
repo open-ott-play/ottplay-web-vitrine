@@ -304,8 +304,10 @@ settings; reverting a catalog does not revoke issued device credentials.
 For an emergency whole-site rollback, first stop competing publishers and save
 the current owner inventory/version/settings. Review the intended earlier
 version through [here.now version history](https://here.now/docs#versions) and
-restore only that verified version using the owner's version controls. This is
-a whole-site change: it can revert player/EPG/proxy assets and omit URLs added
+use the guarded [here.now rollback runbook](rollback-herenow.md) and
+`scripts/rollback_herenow.py` to preflight, restore only that verified
+non-restore version, and verify the live proxy manifest afterward. This is a
+whole-site change: it can revert player/EPG/proxy assets and omit URLs added
 later. Check settings/access and exact restored inventory afterward, reload
 affected test players, and repeat discovery plus ordinary playback/EPG/SWOP
 acceptance. Keep the displaced version's receipt so recovery remains possible.
