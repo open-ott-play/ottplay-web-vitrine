@@ -184,7 +184,7 @@ remain required.
 3. Supply `manifest_sha256` from the independently verified, accepted RC manifest receipt. That acceptance must verify the manifest against the immutable GitHub Actions `release-evidence` artifact and its ZIP digest. Do not calculate this input from the current mutable stable download.
 4. Check that the deployment run title contains the exact stable tag and full accepted manifest SHA-256, then approve its production environment. The workflow compares the downloaded manifest bytes with that digest before downloading the web archive, and verifies the archive, source revision and latest successful validation attempt before publishing. It uses public release downloads without requiring a cross-repository Actions artifact token.
 
-Release events and `repository_dispatch` do not publish the site. See the [operator runbook](docs/release-workflow.md) for the repository validation and deployment boundary.
+Release events and `repository_dispatch` do not publish the site. See the [operator runbook](docs/release-workflow.md) for the repository validation and deployment boundary, and the [here.now rollback runbook](docs/rollback-herenow.md) for a guarded emergency whole-site restore that verifies the live proxy manifest.
 
 ### Prepare verified artifacts locally
 
