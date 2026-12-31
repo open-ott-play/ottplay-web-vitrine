@@ -52,6 +52,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - name: Install reviewed font tooling
+        run: "python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-fonts.txt"
       - name: Download and verify accepted release bytes
         env:
           GH_TOKEN: ${{ github.token }}
