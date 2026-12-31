@@ -302,6 +302,10 @@ def checked_graph_union(stock, owner):
     owner_groups = graph_inventory(owner)
     stock_groups = _stock_graph_groups(stock)
     for graph, files in stock_groups.items():
+        require(set(files) == {path.as_posix() for path in GRAPH_ASSETS},
+                "Stock retained graph differs from the publisher contract")
+        require(all(0 < item["size"] <= MAX_FILE_BYTES for item in files.values()),
+                "Stock retained graph file size differs from the publisher contract")
         require(len(files) == len(GRAPH_ASSETS) and _graph_bytes(files) <= MAX_GRAPH_BYTES,
                 "Stock retained graph exceeds its byte bound")
         if graph in owner_groups:

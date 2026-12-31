@@ -94,6 +94,11 @@ class RetainedRuntimeTests(unittest.TestCase):
                 self.assertFalse(any(evicted_name in path for path, _ in self.owner.calls for evicted_name in evicted))
                 self.assertEqual(RETAIN.snapshot(self.stage), self.original)
 
+    def test_stock_graph_file_over_per_file_limit_is_rejected(self):
+        self.owner = Reader(make_owner(self.stage, ()))
+        with patch.object(RETAIN, "MAX_FILE_BYTES", 100):
+            self.rejected("Stock retained graph file size")
+
     def test_new_stock_graph_over_count_limit_fails_before_download_or_directory_creation(self):
         self.owner = Reader(make_owner(self.stage, ("canonical",) * 32))
         self.output = self.root / "not-created" / "copy"
