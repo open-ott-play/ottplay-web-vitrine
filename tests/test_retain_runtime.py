@@ -72,7 +72,7 @@ class RetainedRuntimeTests(unittest.TestCase):
         self.assertEqual(result["addedFiles"], {})
         self.assertEqual(RETAIN.snapshot(self.output), self.original)
 
-    def test_final_graph_count_accepts_32_with_new_or_shared_stock_graph(self):
+    def test_graph_rotation_keeps_current_and_deterministic_budget_below_hard_bound(self):
         for shared in (False, True):
             with self.subTest(shared=shared):
                 fixture = make_owner(self.stage, ("canonical",) * 31)
@@ -82,17 +82,47 @@ class RetainedRuntimeTests(unittest.TestCase):
                 self.output = self.root / f"copy-{shared}"
                 self.receipt = self.root / f"receipt-{shared}.json"
                 result = self.prepare()
+                current, _ = SWOP.runtime_graph(self.stage)
+                owner_only = sorted(name for name in fixture["graphs"] if name != current)
+                keep = RETAIN.MAX_RETAINED_GRAPHS - 1
+                kept, evicted = owner_only[:keep], owner_only[keep:]
+                self.assertEqual(result["rotation"]["evictedGraphs"], evicted)
                 graphs = {name.split("/")[1] for name in result["files"] if name.startswith("hosted-runtime/")}
-                self.assertEqual(len(graphs), 32)
-                self.assertEqual(len(result["addedFiles"]), 31 * len(SWOP.GRAPH_ASSETS))
+                self.assertEqual(graphs, {current} | set(kept))
+                self.assertEqual(len(graphs), RETAIN.MAX_RETAINED_GRAPHS)
+                self.assertEqual(len(result["addedFiles"]), len(kept) * len(SWOP.GRAPH_ASSETS))
+                self.assertFalse(any(evicted_name in path for path, _ in self.owner.calls for evicted_name in evicted))
                 self.assertEqual(RETAIN.snapshot(self.stage), self.original)
+
+    def test_stock_graph_file_over_per_file_limit_is_rejected(self):
+        self.owner = Reader(make_owner(self.stage, ()))
+        with patch.object(RETAIN, "MAX_FILE_BYTES", 100):
+            self.rejected("Stock retained graph file size")
 
     def test_new_stock_graph_over_count_limit_fails_before_download_or_directory_creation(self):
         self.owner = Reader(make_owner(self.stage, ("canonical",) * 32))
         self.output = self.root / "not-created" / "copy"
-        self.rejected("count exceeds")
+        with patch.object(RETAIN, "MAX_RETAINED_GRAPHS", 64), patch.object(RETAIN, "MAX_RETAINED_GRAPH_BYTES", 1_000_000_000):
+            self.rejected("count exceeds")
         self.assertEqual(len(self.owner.calls), 2)
         self.assertFalse(self.output.parent.exists())
+
+    def test_graph_rotation_enforces_soft_byte_budget_deterministically(self):
+        fixture = make_owner(self.stage)
+        self.owner = Reader(fixture)
+        sizes = {graph: sum(item["size"] for item in fixture["listing"]["files"]
+                            if item["path"].startswith(f"hosted-runtime/{graph}/"))
+                 for graph in fixture["graphs"]}
+        stock_graph, _ = SWOP.runtime_graph(self.stage)
+        stock_bytes = sum(item["size"] for name, item in self.original["files"].items()
+                          if name.startswith(f"hosted-runtime/{stock_graph}/"))
+        owner_only = sorted(name for name in fixture["graphs"] if name != stock_graph)
+        with patch.object(RETAIN, "MAX_RETAINED_GRAPH_BYTES", stock_bytes + sizes[owner_only[0]]):
+            result = self.prepare()
+        self.assertEqual(result["rotation"]["evictedGraphs"], owner_only[1:])
+        graphs = {name.split("/")[1] for name in result["files"] if name.startswith("hosted-runtime/")}
+        self.assertEqual(graphs, {stock_graph, owner_only[0]})
+        self.assertFalse(any(owner_only[1] in path for path, _ in self.owner.calls))
 
     def test_final_graph_byte_limit_includes_new_stock_and_accepts_exact_boundary(self):
         owner_bytes = sum(item["size"] for item in self.owner.fixture["listing"]["files"] if item["path"].startswith("hosted-runtime/"))
@@ -160,14 +190,34 @@ class RetainedRuntimeTests(unittest.TestCase):
         self.owner = Reader(fixture)
         self.rejected("content digest")
 
-    def test_retained_discovery_count_includes_new_current_and_never_prunes(self):
+    def test_discovery_rotation_keeps_bounded_deterministic_prefix(self):
+        fixture = make_owner(self.stage, ())
+        for count in range(RETAIN.MAX_DISCOVERIES):
+            add_discovery(fixture, {"version": 1, "servers": [{
+                "id": f"previous{count}._ottplay-ctrl._tcp.home.example.", "domain": "home.example",
+                "address": f"https://controller{count}.example.com/ott-control"}]})
+        owner_paths = sorted(item["path"] for item in fixture["listing"]["files"]
+                             if item["path"].startswith("local/control-discovery"))
+        keep = RETAIN.MAX_RETAINED_DISCOVERIES - 1
+        self.owner = Reader(fixture)
+        result = self.prepare()
+        self.assertEqual(result["rotation"]["evictedDiscoveries"], owner_paths[keep:])
+        self.assertEqual({item["path"] for item in result["discoveryManifests"]}, set(owner_paths[:keep]))
+        self.assertEqual({item["path"] for item in result["discoveryManifests"]} |
+                         {RETAIN.CONTROL_DISCOVERY_PATH.as_posix()},
+                         {RETAIN.CONTROL_DISCOVERY_PATH.as_posix()} | set(owner_paths[:keep]))
+        self.assertTrue(all(path in result["addedFiles"] for path in owner_paths[:keep]))
+        self.assertFalse(any(path in result["addedFiles"] for path in owner_paths[keep:]))
+
+    def test_discovery_hard_cap_still_fails_with_rotation_disabled(self):
         fixture = make_owner(self.stage, ())
         for count in range(RETAIN.MAX_DISCOVERIES):
             add_discovery(fixture, {"version": 1, "servers": [{
                 "id": f"previous{count}._ottplay-ctrl._tcp.home.example.", "domain": "home.example",
                 "address": f"https://controller{count}.example.com/ott-control"}]})
         self.owner = Reader(fixture)
-        self.rejected("count exceeds")
+        with patch.object(RETAIN, "MAX_RETAINED_DISCOVERIES", 64):
+            self.rejected("count exceeds")
         self.assertEqual(len(self.owner.calls), 2)
 
     def test_each_owner_version_read_rejects_drift_and_pending(self):
@@ -315,26 +365,19 @@ class OwnerReaderTests(unittest.TestCase):
                 reader(path, 2)
         self.assertEqual(len(seen), 1)
 
-    def test_only_the_exact_proxy_predecessor_can_be_read_for_migration(self):
+    def test_removed_migration_owner_endpoints_are_refused(self):
+        reader = RETAIN.OwnerReader("ottplay", SLUG, "offline-secret")
         seen = []
-        class Response(io.BytesIO):
-            status = 200
-            def geturl(self):
-                return seen[-1].full_url
         class Opener:
             def open(self, req, timeout):
                 seen.append(req)
-                return Response(b"proxy-bytes")
-        reader = RETAIN.OwnerReader("ottplay", SLUG, "offline-secret")
+                raise AssertionError("refused endpoint must not be requested")
         reader.opener = Opener()
-        self.assertEqual(reader("/files/.herenow/proxy.json", 11), b"proxy-bytes")
-        self.assertEqual(seen[0].get_method(), "GET")
-        self.assertEqual(seen[0].full_url, reader.base + "/files/.herenow/proxy.json")
-        for path in ("/files/.herenow/data.json", "/files/.herenow/proxy.json?other=1",
-                     "/files/../.herenow/proxy.json", "/files/.herenow/proxy.json/extra"):
+        for path in ("/files/.herenow/proxy.json", "/files/demo/pattern.mp4", "/files/demo/pattern.m3u8",
+                     "/files/.herenow/data.json", "/files/../.herenow/proxy.json"):
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "endpoint"):
                 reader(path, 11)
-        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen, [])
 
     def test_redirect_handler_refuses_every_target(self):
         handler = RETAIN.NoRedirect()

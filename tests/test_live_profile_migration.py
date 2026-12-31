@@ -119,7 +119,7 @@ class HostedProfileMigrationTests(unittest.TestCase):
                  for item in self.fixture["listing"]["files"]}
         reader = Reader(self.fixture)
         with self.assertRaisesRegex(ValueError, "publication controls"):
-            RETAIN.check_protected(stock, owner, self.version, reader)
+            RETAIN.check_protected(stock, owner, self.version)
         self.assertEqual(reader.calls, [])
 
     def test_already_repaired_owner_uses_normal_preservation_at_any_version(self):

@@ -99,8 +99,7 @@ class OwnerReader:
         self.opener = request.build_opener(NoRedirect, https_handler())
 
     def __call__(self, suffix, limit=MAX_INVENTORY_BYTES):
-        require(suffix in ("", "/files", "/files/.herenow/proxy.json")
-                or suffix in DEMO_MIME_ENDPOINTS
+        require(suffix in ("", "/files")
                 or suffix.startswith("/files/hosted-runtime/")
                 or (suffix.startswith("/files/") and CONTROL_DISCOVERY_PATTERN.fullmatch(suffix[7:])),
                 "Unexpected owner endpoint")
@@ -192,41 +191,22 @@ def protected_mime(name):
     raise ValueError("Unexpected protected file type")
 
 
-# This is the one reviewed EPG-origin cutover, not a general reconciliation API.
-# Both byte identities and the previously accepted live version are pinned here.
-EPG_PROXY_PATH = ".herenow/proxy.json"
-EPG_PROXY_FROM_VERSION = "01M4DM24AZAX3JM60BTX7E2T5V"
-EPG_PROXY_FROM = {
-    "size": 805, "hash": "87550dd655328bc6673319ad08e02bd7522b2578a9e41cd38699ea82f9832c94",
-    "contentType": "application/json; charset=utf-8",
-}
-EPG_PROXY_TO = {
-    "size": 853, "hash": "95c077854bc77bdcab4b0c5956e7d3675b5571d2dfb314c222f6e8a789135798",
-    "contentType": "application/json; charset=utf-8",
-}
-
-
-# One reviewed hosted-control route addition. Pin the accepted live predecessor;
-# this exception cannot modify any other publication control.
-CONTROL_PROXY_FROM_VERSION = "01M5TYPGY49B67T3QAW261838X"
-CONTROL_PROXY_FROM = EPG_PROXY_TO
-CONTROL_PROXY_TO = {
-    "size": 1149, "hash": "b6d6f3efd4620a2a83f15775266bc6ef5bad824a2fa32752f6c4853174ca2329",
-    "contentType": "application/json; charset=utf-8",
-}
-
-
-# One reviewed discovery GET route addition. Retain every existing transport
-# route and pin both complete proxy byte identities to the accepted live owner.
-DISCOVERY_PROXY_FROM_VERSION = "01M6HME985RD3JN6T1X5BH0JDG"
-DISCOVERY_PROXY_FROM = {
-    "size": 2217, "hash": "edba89271adfc29cc9a3ab8b2efa274269c739fb06729e89b6749bb637735294",
-    "contentType": "application/json; charset=utf-8",
-}
-DISCOVERY_PROXY_TO = {
-    "size": 2509, "hash": "1db5fd88531bf0e6844c99ba5dd4fcd8f2b6b843c408ff5d6c4e6a45571ca625",
-    "contentType": "application/json; charset=utf-8",
-}
+# Rotation policy for retained owner assets.
+#
+# here.now replaces the whole Site on every publication, so the publisher
+# copies still-needed immutable runtime graphs and discovery manifests from the
+# previous live inventory into the new release. The hard bounds below remain
+# fail-closed safety limits. Soft budgets trigger deterministic rotation long
+# before those limits are reached: the current release assets are always kept,
+# the owner inventory is validated in full (including entries that are rotated
+# out), and older owner assets are retained in stable content-digest order.
+# The owner API exposes no per-file creation time, so digest order is the
+# documented deterministic tie-break rather than a wall-clock age. Rotated
+# entries are recorded in the publication receipt; the live owner inventory is
+# never modified by this script.
+MAX_RETAINED_GRAPHS = 24
+MAX_RETAINED_GRAPH_BYTES = 24_000_000
+MAX_RETAINED_DISCOVERIES = 12
 
 
 # The raw-published v1.1.82 site omitted publication controls and retained
@@ -257,53 +237,15 @@ HOSTED_PROFILE_PROXY_TO = {
     "hash": "1cb1a047341cd52d7ef605596f619a0cf273221a1b34b4c564934ad8c5229920",
     "contentType": "application/json; charset=utf-8",
 }
+EPG_PROXY_PATH = ".herenow/proxy.json"
 
 
-# The reviewed predecessor used file(1) fallback MIME types for these unchanged
-# demo bytes. Only this exact owner version may migrate to the publisher's HLS
-# types; no caller-provided inventory or broad MIME exception authorizes it.
-DEMO_MIME_FROM_VERSION = "01M5NVXM5S6GNY3RFA11WGRJ3H"
-DEMO_MIME_FROM = {
-    name: {"size": size, "hash": digest,
-           "contentType": "text/plain" if name.endswith(".m3u8") else "application/octet-stream"}
-    for name, size, digest in (
-        ("demo/pattern.m3u8", 475, "7ab79f27e38aea394ea7da8c47424053fd6fcec20ea855b34c68d7a21d93c159"),
-        ("demo/pattern0.ts", 142316, "1b9e35c2a644b19577a85eb3fd9493aff4418ba08d1da420994ca9ec7af6f15f"),
-        ("demo/pattern1.ts", 165064, "4d6e9da2d65c596189d1bf5eec12a47dc3f38b6a5040330dd9ac1348f188349a"),
-        ("demo/pattern2.ts", 142128, "b1ce10aea01f88068a0c17786db0890a85647655d3f6bf8db8cb70df99cf6a16"),
-        ("demo/pattern3.ts", 166944, "961b0c2ca1a0f5b4faf582302dede5befbb227b2dc5783ededdf92543ddcc974"),
-        ("demo/pattern4.ts", 142692, "a4f36a91fe43109b807795d6fbeb50d478cf980e102cb8b21853ec17c297afb3"),
-        ("demo/pattern5.ts", 158672, "b2111c70a229add3342568846978b6e1ad5ec7bc60c1c7fa4e4e4179c39e2dce"),
-        ("demo/pattern6.ts", 143068, "7f96ffebd7d9a4a218db29c25e90967cdf5d376b910d0ca0c2527bf1c922197b"),
-        ("demo/pattern7.ts", 165816, "2dcd3b82b1beeac2a1efbd4b822dd6989a805b06c3bad38a318dc700f4ea34e9"),
-        ("demo/pattern8.ts", 144196, "7b1a779ee9612ac233517cb4ac58773b24be4961132617b6911a3c1a85ab1fe8"),
-        ("demo/pattern9.ts", 165440, "ffab56de211c2c4ac2f8a39ab4aba39fe2de305ee02bad37b5659eb5b9546bb2"),
-        ("demo/pattern10.ts", 143068, "8ab15f114a109face6aa6404b827817d97884a45876a7393af6faea5824e7b0c"),
-        ("demo/pattern11.ts", 158296, "b12e949f10e6d28aff0d5541cd6a5981248c50eef4fe182fd40555c9dcae0ea0"),
-    )
-}
-DEMO_MIME_TO = {name: item | {"contentType": protected_mime(name)} for name, item in DEMO_MIME_FROM.items()}
-DEMO_MIME_ENDPOINTS = frozenset("/files/" + name for name in DEMO_MIME_FROM)
-
-
-def check_protected(stock, owner, expected_version, reader):
+def check_protected(stock, owner, expected_version):
     expected = {name: {**item, "contentType": protected_mime(name)}
                 for name, item in stock["files"].items() if protected(name)}
     current = {name: item for name, item in owner.items() if protected(name)}
     if expected and expected == current:
         return expected, {}
-    approved_demo_mime = (expected_version == DEMO_MIME_FROM_VERSION
-                          and {name: current.get(name) for name in DEMO_MIME_FROM} == DEMO_MIME_FROM
-                          and {name: expected.get(name) for name in DEMO_MIME_TO} == DEMO_MIME_TO
-                          and (current | DEMO_MIME_TO) == expected)
-    if approved_demo_mime:
-        for name, identity in DEMO_MIME_FROM.items():
-            raw = reader("/files/" + name, identity["size"])
-            require(len(raw) == identity["size"] and sha256(raw) == identity["hash"],
-                    "Reviewed demo MIME predecessor byte digest mismatch")
-        return ({name: value for name, value in expected.items() if name not in DEMO_MIME_FROM},
-                {name: {"from": identity, "to": DEMO_MIME_TO[name], "reviewedFromVersion": expected_version}
-                 for name, identity in DEMO_MIME_FROM.items()})
     if (expected_version == HOSTED_PROFILE_FROM_VERSION
             and HOSTED_PROFILE_MISSING <= set(expected)
             and expected.get(EPG_PROXY_PATH) == HOSTED_PROFILE_PROXY_TO):
@@ -316,22 +258,6 @@ def check_protected(stock, owner, expected_version, reader):
                        for name in sorted(set(current) | set(expected))
                        if current.get(name) != expected.get(name)}
             return {}, changed
-    for version, before, after in (
-            (EPG_PROXY_FROM_VERSION, EPG_PROXY_FROM, EPG_PROXY_TO),
-            (CONTROL_PROXY_FROM_VERSION, CONTROL_PROXY_FROM, CONTROL_PROXY_TO),
-            (DISCOVERY_PROXY_FROM_VERSION, DISCOVERY_PROXY_FROM, DISCOVERY_PROXY_TO)):
-        approved_cutover = (expected_version == version
-                            and current.get(EPG_PROXY_PATH) == before
-                            and expected.get(EPG_PROXY_PATH) == after
-                            and (current | {EPG_PROXY_PATH: after}) == expected)
-        if not approved_cutover:
-            continue
-        raw = reader("/files/" + EPG_PROXY_PATH, before["size"])
-        require(len(raw) == before["size"] and sha256(raw) == before["hash"],
-                "Reviewed proxy predecessor byte digest mismatch")
-        return ({name: value for name, value in expected.items() if name != EPG_PROXY_PATH},
-                {EPG_PROXY_PATH: {"from": before, "to": after,
-                                  "reviewedFromVersion": expected_version}})
     require(False, "Owner demo, MSX or publication controls differ from the reviewed stock stage")
 
 
@@ -356,19 +282,54 @@ def graph_inventory(owner):
     return groups
 
 
-def checked_graph_union(stock, owner):
-    """Bound the final publication before downloading or writing graph files."""
-    retained = graph_inventory(owner)
-    combined = dict(owner)
+def _stock_graph_groups(stock):
+    groups = {}
     for name, item in stock["files"].items():
         if not name.startswith("hosted-runtime/"):
             continue
-        identity = {**item, "contentType": JS_MIME}
-        require(name not in owner or owner[name] == identity,
-                "Owner graph collides with the new release bytes")
-        combined[name] = identity
-    graph_inventory(combined)
-    return retained
+        parts = name.split("/", 2)
+        require(len(parts) == 3 and SHA256.fullmatch(parts[1]), "Invalid stock retained graph directory")
+        groups.setdefault(parts[1], {})[parts[2]] = {**item, "contentType": JS_MIME}
+    return groups
+
+
+def _graph_bytes(files):
+    return sum(item["size"] for item in files.values())
+
+
+def checked_graph_union(stock, owner):
+    """Rotate owner graphs into the soft budget and bound the final publication."""
+    owner_groups = graph_inventory(owner)
+    stock_groups = _stock_graph_groups(stock)
+    for graph, files in stock_groups.items():
+        require(set(files) == {path.as_posix() for path in GRAPH_ASSETS},
+                "Stock retained graph differs from the publisher contract")
+        require(all(0 < item["size"] <= MAX_FILE_BYTES for item in files.values()),
+                "Stock retained graph file size differs from the publisher contract")
+        require(len(files) == len(GRAPH_ASSETS) and _graph_bytes(files) <= MAX_GRAPH_BYTES,
+                "Stock retained graph exceeds its byte bound")
+        if graph in owner_groups:
+            for relative, identity in files.items():
+                name = (GRAPH_PATH / graph / relative).as_posix()
+                require(name not in owner or owner[name] == identity,
+                        "Owner graph collides with the new release bytes")
+    selected = {graph: files for graph, files in owner_groups.items() if graph in stock_groups}
+    evicted = []
+    graph_count = len(stock_groups)
+    graph_bytes = sum(_graph_bytes(files) for files in stock_groups.values())
+    # Deterministic content-identity order; the current release graphs are pinned.
+    for graph in sorted(name for name in owner_groups if name not in stock_groups):
+        files = owner_groups[graph]
+        size = _graph_bytes(files)
+        if graph_count + 1 > MAX_RETAINED_GRAPHS or graph_bytes + size > MAX_RETAINED_GRAPH_BYTES:
+            evicted.append(graph)
+            continue
+        selected[graph] = files
+        graph_count += 1
+        graph_bytes += size
+    require(graph_count <= MAX_GRAPHS, "Retained graph count exceeds its bound")
+    require(graph_bytes <= MAX_TOTAL_BYTES, "Retained graphs exceed the total byte bound")
+    return selected, evicted
 
 
 def sorted_graph_digest(directory):
@@ -390,9 +351,24 @@ def discovery_inventory(owner):
                 "Retained control discovery size or MIME differs from the publisher contract")
         require(item["hash"] == match[1], "Retained control discovery name does not match its digest")
         manifests[name] = item
-    require(len(set(manifests) | {CONTROL_DISCOVERY_PATH.as_posix()}) <= MAX_DISCOVERIES,
-            "Retained control discovery count exceeds its bound; explicit retirement review is required")
+    require(len(manifests) <= MAX_DISCOVERIES, "Retained control discovery count exceeds its bound")
     return manifests
+
+
+def checked_discovery_union(owner):
+    """Rotate older discovery manifests before the hard count bound."""
+    manifests = discovery_inventory(owner)
+    current = CONTROL_DISCOVERY_PATH.as_posix()
+    selected = {name: item for name, item in manifests.items() if name == current}
+    evicted = []
+    for name in sorted(name for name in manifests if name != current):
+        if len(set(selected) | {current, name}) > MAX_RETAINED_DISCOVERIES:
+            evicted.append(name)
+            continue
+        selected[name] = manifests[name]
+    require(len(set(selected) | {current}) <= MAX_DISCOVERIES,
+            "Retained control discovery count exceeds its bound")
+    return selected, evicted
 
 
 def create_copy(stage, output, receipt, workspace, slug, expected_version, reader=None):
@@ -424,9 +400,9 @@ def create_copy(stage, output, receipt, workspace, slug, expected_version, reade
         reader = OwnerReader(workspace, slug, key)
     checked_metadata(reader, expected_version, slug)
     owner = owner_inventory(reader, expected_version)
-    preserved, changed_controls = check_protected(stock, owner, expected_version, reader)
-    groups = checked_graph_union(stock, owner)
-    discoveries = discovery_inventory(owner)
+    preserved, changed_controls = check_protected(stock, owner, expected_version)
+    groups, evicted_graphs = checked_graph_union(stock, owner)
+    discoveries, evicted_discoveries = checked_discovery_union(owner)
     output.parent.mkdir(parents=True, exist_ok=True)
     created = False
     try:
@@ -494,6 +470,11 @@ def create_copy(stage, output, receipt, workspace, slug, expected_version, reade
                         "stockUnchanged": True, "exactUnionVerified": True, "protectedFiles": preserved,
                         "changedPublicationControls": changed_controls,
                         "graphs": graph_records, "discoveryManifests": discovery_records,
+                        "rotation": {"maxRetainedGraphs": MAX_RETAINED_GRAPHS,
+                                     "maxRetainedGraphBytes": MAX_RETAINED_GRAPH_BYTES,
+                                     "maxRetainedDiscoveries": MAX_RETAINED_DISCOVERIES,
+                                     "evictedGraphs": evicted_graphs,
+                                     "evictedDiscoveries": evicted_discoveries},
                         "addedFiles": additions, "files": final["files"]}
             receipt.parent.mkdir(parents=True, exist_ok=True)
             with os.fdopen(os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
