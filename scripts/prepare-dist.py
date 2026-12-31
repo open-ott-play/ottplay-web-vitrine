@@ -10,7 +10,9 @@ import tarfile
 import tempfile
 
 import stable_manifest
+from boot_version import stage_boot_version
 from demo_media import verify_demo
+from font_compat import stage_fonts
 from msx import stage_msx
 from swop import stage_swop, verify_swop_runtime
 from beta_release import BETA_TAG, BetaRelease, verify_run as verify_beta_run
@@ -142,5 +144,7 @@ with tempfile.TemporaryDirectory(prefix="vitrine-release-") as temporary:
     shutil.copytree(root / "static/demo", selected / "demo")
     stage_msx(selected, root / "static/msx")
     stage_swop(selected, root / "static")
+    stage_fonts(selected)
+    stage_boot_version(selected)
     shutil.copytree(selected, root / "dist")
 print(f"Prepared verified {tag}; publication requires the protected production job.")

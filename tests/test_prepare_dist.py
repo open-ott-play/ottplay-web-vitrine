@@ -21,7 +21,7 @@ class PrepareDistributionTests(unittest.TestCase):
         (self.root / "scripts").mkdir()
         self.script = self.root / "scripts/prepare-dist.py"
         source = Path(__file__).parents[1]
-        for name in ("prepare-dist.py", "beta_release.py", "demo_media.py", "msx.py", "swop.py", "stable_manifest.py"):
+        for name in ("prepare-dist.py", "beta_release.py", "boot_version.py", "demo_media.py", "font_compat.py", "msx.py", "swop.py", "stable_manifest.py"):
             shutil.copyfile(source / "scripts" / name, self.root / "scripts" / name)
         shutil.copytree(source / "static", self.root / "static")
         shutil.copyfile(source / "demo-media.json", self.root / "demo-media.json")
@@ -79,7 +79,22 @@ class PrepareDistributionTests(unittest.TestCase):
                 entry.linkname = "/etc/passwd"
                 archive.addfile(entry)
             else:
-                data = b'<!doctype html><html><head><title>verified</title></head><body></body></html>'
+                data = (b'<!doctype html><html><head><title>verified</title></head><body>'
+                        b'<script>function bootPlayer() {\n                bootLog(ott_device);\n}</script>'
+                        b'</body></html>')
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
+            extra = (
+                ("build-info.json", b'{"version": "1.2.3", "revision": "' + b"b" * 40 + b'"}\n'),
+                ("styles/player.css",
+                 b'@font-face {\n    font-family: "Roboto";\n'
+                 b'    src: url(../fonts/Roboto-Regular.woff2) format("woff2"),\n'
+                 b'        url(../fonts/Roboto-Regular.ttf) format("truetype");\n}\n'),
+                ("fonts/Roboto-Regular.woff2", b"wOF2fixture"),
+                ("fonts/Roboto-Regular.ttf", b"ttf-fixture"),
+            )
+            for name, data in extra:
+                entry = tarfile.TarInfo(name)
                 entry.size = len(data)
                 archive.addfile(entry, io.BytesIO(data))
             if runtime is not None:
@@ -146,6 +161,10 @@ class PrepareDistributionTests(unittest.TestCase):
     def test_verified_stable_bytes_are_prepared_without_publishing(self):
         self.execute()
         self.assertRegex((self.root / "dist/index.html").read_text(), r'<head>\n        <script src="/local/hosted\.js\?v=[0-9a-f]{64}"></script>')
+        index = (self.root / "dist/index.html").read_text()
+        self.assertIn('bootLog(ott_device);\n                bootLog("version: 1.2.3 revision: bbbbbbb");', index)
+        self.assertEqual((self.root / "dist/fonts/Roboto-Regular.woff2").read_bytes(), b"wOF2fixture")
+        self.assertEqual((self.root / "dist/fonts/Roboto-Regular.ttf").read_bytes(), b"ttf-fixture")
         self.assertIn(b"hosted-profile-v1", (self.root / "dist/dist/player.js").read_bytes())
         self.assertIn(b"window.__OTT_CONTROL_DISCOVERY_VERSION__=1;", (self.root / "dist/dist/player.js").read_bytes())
         self.assertFalse((self.root / "dist/player.js").exists())

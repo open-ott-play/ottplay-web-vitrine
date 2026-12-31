@@ -17,7 +17,7 @@ jobs:
       suite-command: bash scripts/ci.sh
       suite-timeout-minutes: 60
       setup-command: |
-        python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt -r .github/requirements-lint.txt
+        python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt -r .github/requirements-lint.txt -r .github/requirements-fonts.txt
         archive="$RUNNER_TEMP/actionlint.tar.gz"
         curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
           https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
