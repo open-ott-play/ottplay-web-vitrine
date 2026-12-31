@@ -74,6 +74,12 @@ profile** workflow runs the same probe structurally so an out-of-band upload
 that strips the profile turns red. Never publish an upstream archive directly
 to here.now.
 
+For an emergency whole-site rollback, use the [here.now rollback runbook](rollback-herenow.md):
+`scripts/rollback_herenow.py` is dry-run by default, requires a reviewed current
+version, rejects restore-event targets, verifies the live `.herenow/proxy.json`
+SHA-256 after restoring, and automatically restores the original version on a
+mismatch.
+
 ## Local checks
 
 Use Python 3.11+ for the CLI and the project toolchains documented in `scripts/ci.sh`.
